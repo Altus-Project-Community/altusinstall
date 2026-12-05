@@ -1,0 +1,2 @@
+# altusinstall
+Installer for AltusOS.
