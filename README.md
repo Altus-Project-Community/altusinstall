@@ -1,2 +1,2 @@
 # altusinstall
-Installer for AltusOS.
+The GitHub repo for the altusinstall installer present on the ISO files
