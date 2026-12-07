@@ -33,17 +33,14 @@ fn run_cmd(cmd: &str, args: &[&str]) -> Result<(), String> {
 }
 
 pub fn install_system(cfg: &InstallConfig) -> Result<(), String> {
-    // 1. Formatear particiones elegidas tras cfdisk
     run_cmd("mkfs.fat", &["-F32", &cfg.efi_part])?;
     run_cmd("mkfs.ext4", &["-F", &cfg.root_part])?;
 
-    // 2. Montar particiones en /mnt
     run_cmd("mount", &[&cfg.root_part, "/mnt"])?;
     fs::create_dir_all("/mnt/boot").map_err(|e| e.to_string())?;
     run_cmd("mount", &[&cfg.efi_part, "/mnt/boot"])?;
 
-    // 3. Instalar paquetes base y entorno de AltusOS con pacstrap
-    let packages = [
+    let mut packages = vec![
         "-K",
         "/mnt",
         "base",
@@ -63,6 +60,20 @@ pub fn install_system(cfg: &InstallConfig) -> Result<(), String> {
         "git",
         "rustup",
     ];
+
+    if cfg!(feature = "a11y") {
+        packages.extend([
+            "orca",
+            "speech-dispatcher",
+            "espeak-ng",
+            "pipewire",
+            "pipewire-pulse",
+            "pipewire-alsa",
+            "wireplumber",
+            "brltty",
+        ]);
+    }
+
     run_cmd("pacstrap", &packages)?;
 
     let fstab_out = Command::new("genfstab")
@@ -88,17 +99,81 @@ pub fn install_system(cfg: &InstallConfig) -> Result<(), String> {
     run_cmd("cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])
         .map_err(|e| format!("Error copying configs: {}", e))?;
 
+    let _ = Command::new("cp")
+        .args([
+            "-a",
+            "/usr/share/lxqt/themes/AltusOS",
+            "/mnt/usr/share/lxqt/themes/",
+        ])
+        .status();
+    let _ = Command::new("cp")
+        .args([
+            "-a",
+            "/usr/share/lxqt/palettes/AltusOS.conf",
+            "/mnt/usr/share/lxqt/palettes/",
+        ])
+        .status();
+    let _ = Command::new("cp")
+        .args(["-a", "/usr/share/themes/AltusOS", "/mnt/usr/share/themes/"])
+        .status();
+
+    let (beep_cfg, a11y_chroot) = if cfg!(feature = "a11y") {
+        (
+            "beep on",
+            r#"
+echo "FONT=ter-v24n" >> /etc/vconsole.conf
+cat << 'EOF' >> /etc/environment
+QT_ACCESSIBILITY=1
+GTK_MODULES=gail:atk-bridge
+EOF
+mkdir -p /etc/xdg/autostart
+cat << 'EOF' > /etc/xdg/autostart/orca.desktop
+[Desktop Entry]
+Type=Application
+Name=Orca Screen Reader
+Exec=orca
+EOF
+"#,
+        )
+    } else {
+        ("beep off", "")
+    };
+
+    let (locale_str, x11_layout) = match cfg.keymap.trim() {
+        "es" => ("es_ES.UTF-8", "es"),
+        "la-latin1" | "latam" => ("es_MX.UTF-8", "latam"),
+        "us" => ("en_US.UTF-8", "us"),
+        "uk" => ("en_GB.UTF-8", "gb"),
+        "fr" => ("fr_FR.UTF-8", "fr"),
+        "de" | "de-latin1" => ("de_DE.UTF-8", "de"),
+        "it" => ("it_IT.UTF-8", "it"),
+        "pt-latin1" | "pt" => ("pt_PT.UTF-8", "pt"),
+        "br-abnt2" => ("pt_BR.UTF-8", "br"),
+        _ => ("en_US.UTF-8", "us"), // Fallback seguro si el usuario pone otro keymap
+    };
+
     let chroot_script = format!(
         r#"
 set -e
 ln -sf /usr/share/zoneinfo/{timezone} /etc/localtime
 hwclock --systohc
 
-echo "es_ES.UTF-8 UTF-8" >> /etc/locale.gen
+echo "{locale_str} UTF-8" >> /etc/locale.gen
 locale-gen
-echo "LANG=es_ES.UTF-8" > /etc/locale.conf
+echo "LANG={locale_str}" > /etc/locale.conf
+echo "KEYMAP={keymap}" > /etc/vconsole.conf
 echo "KEYMAP={keymap}" > /etc/vconsole.conf
 echo "{hostname}" > /etc/hostname
+
+
+mkdir -p /etc/X11/xorg.conf.d
+cat << 'EOF' > /etc/X11/xorg.conf.d/00-keyboard.conf
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "{x11_layout}"
+EndSection
+EOF
 
 useradd -m -G wheel -s /bin/bash {username}
 echo "{username}:{password}" | chpasswd
@@ -111,10 +186,14 @@ systemctl disable getty@tty2.service
 altus-branding
 
 bootctl install
+mkdir -p /boot/EFI/BOOT
+cp /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI
 cat << 'EOF' > /boot/loader/loader.conf
 default altus.conf
 timeout 3
+{beep_cfg}
 EOF
+{a11y_chroot}
 
 ROOT_UUID=$(blkid -s UUID -o value {root_part})
 cat << EOF > /boot/loader/entries/altus.conf
