@@ -40,6 +40,11 @@ pub fn install_system(cfg: &InstallConfig) -> Result<(), String> {
     fs::create_dir_all("/mnt/boot").map_err(|e| e.to_string())?;
     run_cmd("mount", &[&cfg.efi_part, "/mnt/boot"])?;
 
+    let _ = fs::remove_dir_all("/etc/pacman.d/gnupg");
+    let _ = std::process::Command::new("pacman-key").arg("--init").status();
+    let _ = std::process::Command::new("pacman-key").args(["--populate", "archlinux"]).status();
+
+
     let mut packages = vec![
         "-K",
         "/mnt",
