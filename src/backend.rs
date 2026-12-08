@@ -96,6 +96,48 @@ pub fn install_system(cfg: &InstallConfig) -> Result<(), String> {
     fs::copy("/usr/bin/altus-branding", "/mnt/usr/bin/altus-branding")
         .map_err(|e| format!("Error copying altus-branding: {}", e))?;
 
+        fs::create_dir_all("/mnt/usr/share/fastfetch").map_err(|e| e.to_string())?;
+    fs::create_dir_all("/mnt/etc/fastfetch").map_err(|e| e.to_string())?;
+
+    let altus_logo = r##"
+     ___    __ __              ____  _____
+    /   |  / // /___  _______ / __ \/ ___/
+   / /| | / // __/ / / / ___// / / /\__ \ 
+  / ___ |/ // /_/ /_/ (__  )/ /_/ /___/ / 
+ /_/  |_/_/ \__/\__,_/____/ \____//____/  
+"##;
+    fs::write("/mnt/usr/share/fastfetch/altus.txt", altus_logo).map_err(|e| e.to_string())?;
+
+    let global_ff_config = r##"{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/fastfetch/altus.txt",
+    "color": { "1": "blue", "2": "cyan" }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "initsystem",
+    "uptime",
+    "packages",
+    "de",
+    "wm",
+    "shell",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "break",
+    "colors"
+  ]
+}"##;
+    fs::write("/mnt/etc/fastfetch/config.jsonc", global_ff_config).map_err(|e| e.to_string())?;
+
+
     fs::create_dir_all("/mnt/etc/skel").map_err(|e| e.to_string())?;
     run_cmd("cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])
         .map_err(|e| format!("Error copying configs: {}", e))?;
