@@ -177,8 +177,6 @@ echo "root:{password}" | chpasswd
 sed -i 's/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
 
 systemctl enable NetworkManager
-systemctl enable ly@tty2.service
-systemctl disable getty@tty2.service
 altus-branding
 
 bootctl install
